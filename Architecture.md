@@ -1,303 +1,47 @@
 # Architecture
 
-Nellie is structured as a layered system: the CLI/TUI surface drives an agent loop that coordinates provider calls and tool execution, with context injection, permissions, and safety guards at each boundary.
+Nellie is a streaming tool-use agent with five clearly separated layers: the **agent loop** drives iteration, the **provider layer** abstracts the LLM API, **tools** are the agent's effectors, **sessions** persist conversation state to SQLite, and **memory/compaction** keep the context window from blowing up. This page walks through each in the order the code runs.
 
----
+## Agent loop
 
-## High-Level Architecture
+The heart of the system is [`agent_loop`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L484) in [karna/agents/loop.py](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py). It's an async generator that yields `StreamEvent`s so the caller (the TUI, the cron runner, a subagent) can consume text deltas and tool calls in real time without waiting for the full turn to finish.
 
-```mermaid
-flowchart TB
-    subgraph CLI["CLI Layer"]
-        entry["nellie (typer)"]
-        repl["Rich TUI / REPL"]
-        slash["Slash Commands"]
-    end
+Each iteration: (1) call the provider with the current conversation, (2) stream text + tool-call events to the caller, (3) if the model requested any tools, execute them via [`_execute_tool_calls`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L193) — independent reads run concurrently, tools marked `sequential=True` (bash, write, edit, db) are serialised — and (4) append the results and loop. The loop terminates when the model returns no tool calls or when `max_iterations` (default 25) is hit.
 
-    subgraph Agent["Agent Loop"]
-        loop["agent_loop / agent_loop_sync"]
-        compact["Auto-Compaction"]
-        circuit["Circuit Breaker"]
-        loopdet["Loop Detection"]
-    end
+Several robustness behaviours live in this module: transient provider errors retry with jittered backoff ([`_call_provider_with_retry`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L404)), repeated-identical tool calls are detected as a loop ([`_detect_tool_loop`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L347)), context overflow triggers truncation ([`_truncate_messages_to_fit`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L380)), and when a `Compactor` is supplied the loop auto-compacts at 80% of the context window ([`_maybe_auto_compact`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L64)).
 
-    subgraph Provider["Provider Layer"]
-        router["Provider Router"]
-        or["OpenRouter"]
-        anth["Anthropic"]
-        oai["OpenAI"]
-        az["Azure"]
-        loc["Local/Ollama"]
-        vert["Vertex AI"]
-        bed["Bedrock"]
-        fo["Failover"]
-        cache["Prompt Cache"]
-    end
+Autonomous and parallel variants live next door: [`karna/agents/autonomous.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/autonomous.py) for unattended runs, [`karna/agents/parallel.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/parallel.py) for fan-out, and [`karna/agents/subagent.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/subagent.py) for the spawned-agent path used by the `task` tool.
 
-    subgraph Tools["Tool Execution"]
-        dispatch["Parallel/Sequential Dispatch"]
-        bash["bash"]
-        read["read"]
-        write["write"]
-        edit["edit"]
-        grep["grep"]
-        glob["glob"]
-        git["git"]
-        ws["web_search"]
-        wf["web_fetch"]
-        clip["clipboard"]
-        img["image"]
-        nb["notebook"]
-        mon["monitor"]
-        task["task"]
-        mcp["MCP"]
-    end
+## Tool dispatch
 
-    subgraph Context["Context Injection"]
-        ctx["ContextManager"]
-        karna_md["KARNA.md"]
-        memory["Memory System"]
-        skills["Skills"]
-    end
+Tools inherit from [`BaseTool`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tools/base.py#L16) which defines four required class attributes: `name`, `description`, `parameters` (JSON Schema), and `execute()`. The `sequential: bool = False` flag marks tools that must never run concurrently — honoured by the loop's executor.
 
-    subgraph Safety["Safety & Permissions"]
-        perm["PermissionManager"]
-        guards["Security Guards"]
-        hooks["Hook Dispatcher"]
-    end
+`BaseTool` knows how to serialise itself to both OpenAI function-call envelopes ([`to_openai_tool`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tools/base.py#L52)) and Anthropic tool-use blocks ([`to_anthropic_tool`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tools/base.py#L67)). The build step in [`_build_tool_defs`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L304) picks the right envelope per provider.
 
-    entry --> repl
-    repl --> slash
-    repl --> loop
-    loop --> router
-    router --> or & anth & oai & az & loc & vert & bed & fo
-    router --> cache
-    loop --> dispatch
-    dispatch --> bash & read & write & edit & grep & glob & git & ws & wf & clip & img & nb & mon & task & mcp
-    loop --> compact
-    compact --> circuit
-    loop --> loopdet
-    loop --> ctx
-    ctx --> karna_md & memory & skills
-    dispatch --> perm
-    dispatch --> guards
-    loop --> hooks
+Argument parsing is tolerant: [`_parse_tool_arguments`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L320) repairs malformed JSON where it can rather than propagating the error back to the model. See [Tools Reference](./Tools-Reference) for the full tool list.
 
-    style CLI fill:#3C73BD,color:#fff
-    style Agent fill:#2D5A3D,color:#fff
-    style Provider fill:#5B3A7A,color:#fff
-    style Tools fill:#8B4513,color:#fff
-    style Context fill:#1A5276,color:#fff
-    style Safety fill:#7B241C,color:#fff
-```
+## Provider abstraction
 
----
+All LLM traffic goes through [`BaseProvider`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/base.py#L112), which defines a streaming `complete()` interface + token accounting. Concrete implementations cover the real-world set: [Anthropic](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/anthropic.py), [OpenAI](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/openai.py), [OpenRouter](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/openrouter.py), [Azure](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/azure.py), [Vertex](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/vertex.py), [Bedrock](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/bedrock.py), and a [local](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/local.py) (Ollama-compatible) backend.
 
-## Module Map
+Two wrappers add cross-provider behaviour: [`CostAwareRouterProvider`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/router.py#L53) routes a single logical request to a tiered cascade of providers based on cost and raises [`AllTiersExhaustedError`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/router.py#L49) only when every tier has failed, while [`karna/providers/failover.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/failover.py) handles transient outages. Prompt caching (Anthropic `cache_control`) is centralised in [`karna/providers/caching.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/caching.py). A Mixture-of-Agents variant lives in [`karna/providers/moa.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/moa.py).
 
-```
-karna/
-|-- cli.py              Entry point, typer app with 14+ commands
-|-- config.py           KarnaConfig (Pydantic model, TOML-backed)
-|-- models.py           Message, ToolCall, ToolResult, Conversation, Usage, StreamEvent
-|-- init.py             Project initialization (nellie init)
-|
-|-- agents/
-|   |-- loop.py         Core agent loop (streaming + sync, parallel tool dispatch)
-|   |-- subagent.py     SubAgent spawning, worktree isolation, message passing
-|   |-- safety.py       Pre-tool-use safety checks
-|
-|-- providers/
-|   |-- base.py         BaseProvider ABC (complete + stream + list_models)
-|   |-- openrouter.py   OpenRouter (200+ models, streaming SSE)
-|   |-- anthropic.py    Anthropic (prompt caching, cache_control)
-|   |-- openai.py       OpenAI
-|   |-- azure.py        Azure OpenAI
-|   |-- local.py        Local endpoints (Ollama, vLLM, etc.)
-|   |-- vertex.py       Google Vertex AI
-|   |-- bedrock.py      AWS Bedrock
-|   |-- failover.py     Multi-credential failover
-|   |-- moa.py          Mixture-of-Agents
-|   |-- router.py       Cost-aware router
-|   |-- caching.py      Prompt cache helper (Anthropic cache_control)
-|   |-- _retry.py       Exponential backoff retry logic
-|
-|-- tools/
-|   |-- base.py         BaseTool ABC (name, description, parameters, execute)
-|   |-- bash.py         Shell command execution
-|   |-- read.py         File reading
-|   |-- write.py        File creation/overwrite
-|   |-- edit.py         Find-and-replace editing
-|   |-- grep.py         Regex content search
-|   |-- glob.py         File pattern matching
-|   |-- git_ops.py      Git operations
-|   |-- web_search.py   Web search
-|   |-- web_fetch.py    Web page fetching + extraction
-|   |-- clipboard.py    System clipboard read/write
-|   |-- image.py        Image viewing (multimodal)
-|   |-- notebook.py     Jupyter notebook read/edit
-|   |-- monitor.py      Background process monitoring
-|   |-- task.py         In-session task tracking
-|   |-- mcp.py          MCP server client
-|   |-- voice.py        Voice input (experimental)
-|
-|-- context/
-|   |-- manager.py      Context window assembly, project detection
-|
-|-- memory/
-|   |-- manager.py      MemoryManager (CRUD, search, prompt injection)
-|   |-- extractor.py    Auto-extraction via pattern detection
-|   |-- types.py        MemoryType enum, MemoryEntry model
-|   |-- prompts.py      Memory-related prompt templates
-|   |-- index.py        MEMORY.md index management
-|   |-- memdir.py       Memory directory helpers
-|   |-- profile.py      User profile extraction
-|
-|-- skills/
-|   |-- loader.py       Skill model, SkillManager, frontmatter parser
-|
-|-- permissions/
-|   |-- manager.py      PermissionManager (3-tier ALLOW/ASK/DENY)
-|
-|-- security/
-|   |-- guards.py       Path traversal, SSRF, secret scrub, dangerous cmd
-|   |-- scrub.py        Memory-specific secret scrubbing
-|
-|-- compaction/
-|   |-- compactor.py    Auto-summarization with circuit breaker
-|   |-- prompts.py      Compaction prompt templates
-|
-|-- hooks/
-|   |-- __init__.py     HookDispatcher, HookType, HookResult
-|
-|-- sessions/
-|   |-- db.py           SQLite FTS5 session persistence
-|   |-- cost.py         Per-session cost tracking
-|
-|-- tokens/
-|   |-- counter.py      Token counting (tiktoken or fallback)
-|
-|-- auth/
-|   |-- credentials.py  Credential store + multi-key pool rotation
-|
-|-- prompts/
-|   |-- __init__.py     System prompt builder, per-model adaptations
-|
-|-- tui/
-|   |-- repl.py         Rich REPL main loop
-|   |-- slash.py        Slash command handler
-|   |-- input.py        Prompt toolkit input
-|   |-- output.py       Streaming output rendering
-|   |-- banner.py       Welcome banner
-|   |-- design_tokens.py  Color palette
-|   |-- themes.py       Theme definitions
-|   |-- diff.py         Diff rendering
-|   |-- icons.py        Unicode icon set
-|   |-- vim.py          Vim keybinding support
-|
-|-- cron/
-|   |-- expression.py   Cron expression parser
-|   |-- store.py        Job persistence
-|   |-- runner.py       Scan and fire due jobs
-|
-|-- server/             HTTP gateway (experimental)
-```
+Retry/backoff helpers are shared across providers in [`karna/providers/_retry.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/_retry.py) — including `Retry-After` header parsing for 429s.
 
----
+## Session persistence
 
-## Data Flow: User Prompt to Response
+Conversations survive across runs via SQLite. [`SessionDB`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/sessions/db.py#L26) in [karna/sessions/db.py](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/sessions/db.py) owns schema + indexing, and the store is FTS5-backed so the session picker in the TUI can full-text search across old turns. Each turn is persisted with its provider, model, token counts, and cost.
 
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant REPL as TUI/REPL
-    participant CTX as ContextManager
-    participant AL as Agent Loop
-    participant P as Provider
-    participant LLM as LLM API
-    participant TE as Tool Executor
-    participant T as Tool
+Cost accounting runs in parallel: [`CostTracker`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/sessions/cost.py#L71) accumulates per-session totals driven by [`compute_cost`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/sessions/cost.py#L43), which looks up current model pricing. The TUI status bar reads from the tracker every render tick.
 
-    U->>REPL: Types prompt
-    REPL->>CTX: Assemble context
-    CTX->>CTX: Load KARNA.md + CLAUDE.md
-    CTX->>CTX: Inject memories
-    CTX->>CTX: Inject active skills
-    REPL->>AL: Start agent_loop(conversation, tools)
-    
-    loop Until no tool_calls or max_iterations
-        AL->>AL: Check auto-compaction trigger
-        AL->>P: Stream messages + tool defs
-        P->>LLM: API call (with retry/backoff)
-        LLM-->>P: Stream events
-        P-->>AL: StreamEvent (text deltas, tool calls)
-        AL-->>REPL: Forward text deltas (live render)
-        
-        alt Model requests tool calls
-            AL->>AL: Detect tool loops
-            AL->>TE: Execute tool calls
-            TE->>TE: Partition parallel vs sequential
-            
-            par Read-only tools (parallel)
-                TE->>T: grep, glob, read
-            end
-            
-            loop Sequential tools (one at a time)
-                TE->>TE: Permission check (ALLOW/ASK/DENY)
-                TE->>TE: Safety check (path, SSRF, secrets)
-                TE->>T: bash, write, edit
-            end
-            
-            T-->>TE: Tool results
-            TE-->>AL: Append to conversation
-        end
-    end
-    
-    AL-->>REPL: Final assistant message
-    REPL->>REPL: Auto-extract memories
-    REPL-->>U: Render response
-```
+## Memory
 
----
+Memory is the cross-session knowledge layer. [`MemoryManager`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/manager.py#L151) in [karna/memory/manager.py](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/manager.py) owns the on-disk layout: a `MEMORY.md` index file plus individual topic files, each with YAML frontmatter parsed by [`_parse_frontmatter`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/manager.py#L40) and staleness-warned by [`_staleness_warning`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/manager.py#L103) when a file sits unread for >7 days.
 
-## Tool Execution Model
+Two complementary surfaces sit on top. [`UserProfile`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/profile.py#L68) tracks normalised [`Fact`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/profile.py#L35) entries extracted from conversations by the [`MemoryExtractor`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/extractor.py#L136) (rate-limited by [`_RateLimiter`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/extractor.py#L111)). [`Memdir`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/memdir.py#L125) is a maildir-style store for [`Memory`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/memory/memdir.py#L44) entries — useful when you want a linear log of remembered items rather than curated topic files.
 
-```mermaid
-flowchart LR
-    TC[Tool Calls from Model] --> R[Resolution Phase]
-    R --> |Unknown tool| ERR1[Immediate Error]
-    R --> |Malformed JSON| ERR2[Parse Error]
-    R --> |Valid| PART[Partition]
-    
-    PART --> |sequential=False| PAR[asyncio.gather]
-    PART --> |sequential=True| SEQ[One-at-a-time]
-    
-    PAR --> |read, grep, glob| RES[Results]
-    SEQ --> |bash, write, edit| RES
-    ERR1 --> RES
-    ERR2 --> RES
-    
-    RES --> ORD[Return in original order]
-```
+## Compaction
 
-Tools with `sequential = True` (bash, write, edit) are always executed one-at-a-time to prevent race conditions on shared state (filesystem, cwd). Read-only tools (read, grep, glob) run concurrently via `asyncio.gather`.
+When a conversation approaches the context-window budget, [`should_compact`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L83) triggers an LLM-driven summary of the oldest messages. [`auto_compact`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L123) formats the discarded middle with [`_format_middle`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L95), asks a cheap model to summarise, and splices the summary back into the conversation.
 
----
-
-## Context Injection Pipeline
-
-```mermaid
-flowchart TB
-    SP[System Prompt Builder] --> BASE[Base system prompt]
-    SP --> KMD[KARNA.md content]
-    SP --> CMD[CLAUDE.md / .cursorrules]
-    SP --> MEM[Memory index + bodies]
-    SP --> SKL[Active skill instructions]
-    SP --> GIT[Git repo state]
-    SP --> ENV[Environment metadata]
-    
-    BASE & KMD & CMD & MEM & SKL & GIT & ENV --> FINAL[Final System Prompt]
-    FINAL --> PROV[Provider API Call]
-```
-
-The context manager assembles the full system prompt by detecting project config files (KARNA.md, CLAUDE.md, `.cursorrules`, `.github/copilot-instructions.md`), loading the memory index, injecting active skill instructions, and adding git repo awareness -- all within a configurable token budget.
+The [`Compactor`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L215) class bundles this as an injectable dependency of `agent_loop` — so tests can use a fake compactor, and the cron runner can configure a different budget than the interactive REPL. Failures raise [`CompactionError`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L52), which the loop catches and degrades to truncation.
