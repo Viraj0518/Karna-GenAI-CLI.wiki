@@ -34,7 +34,7 @@ Two different semantics, deliberately. **Ctrl-C** is a hard cancel: it calls `ta
 
 **Esc alone** is a soft interrupt: it sets `state.interrupt_requested = True` and lets the agent loop notice at its next tool-boundary checkpoint, so the loop can wind down cleanly (finish the in-flight tool, flush the transcript to session storage, unlock any serialisation primitives). The status bar flips to `interrupting…` until the loop acknowledges.
 
-The `Esc` + `Enter` binding at L1055 is the reason `Esc` alone can't use `eager=True`: prompt_toolkit needs the moment after the raw Esc byte to decide whether a follow-on byte is arriving. Eager would dispatch the soft-interrupt on the initial Esc and swallow the Esc+Enter newline sequence. The comment at [L1075–L1079](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tui/repl.py#L1075) spells this out.
+The `Esc` binding intentionally does **not** use `eager=True`, because the `Esc` + `Enter` binding at L1055 starts with the same Esc byte — prompt_toolkit needs the moment after the raw Esc byte to decide whether a follow-on byte is arriving. Eager would dispatch the soft-interrupt on the initial Esc and swallow the Esc+Enter newline sequence. The comment at [L1075–L1079](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tui/repl.py#L1075) spells this out.
 
 ## Status bar
 
