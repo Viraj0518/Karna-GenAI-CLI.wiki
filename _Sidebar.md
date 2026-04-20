@@ -1,25 +1,19 @@
 ## Nellie Wiki
 
-**Getting Started**
-- [[Getting-Started]]
-- [[Configuration]]
-- [[KARNA-md-Guide]]
+**Start here**
+- [[Home]]
+- [[Development]]
 
-**Core Concepts**
+**Design**
 - [[Architecture]]
-- [[Agent-Loop]]
-- [[Providers]]
-
-**Features**
-- [[Tools]]
-- [[Skills]]
-- [[Memory-System]]
-- [[Subagents]]
-
-**Safety & Permissions**
-- [[Security]]
-- [[Permissions]]
+- [[Subsystems]]
+- [[Security-Model]]
 
 **Reference**
-- [[Slash-Commands]]
-- [[FAQ]]
+- [[Tools-Reference]]
+- [[TUI-Guide]]
+
+**Repo**
+- [README](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/README.md)
+- [Open PRs](https://github.com/Viraj0518/Karna-GenAI-CLI/pulls)
+- [LICENSE](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/LICENSE.md)
