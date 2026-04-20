@@ -10,35 +10,35 @@ Implemented in `karna/agents/loop.py`, it comes in two variants: `agent_loop()` 
 
 ```mermaid
 flowchart TB
-    START[Start: user prompt in conversation] --> COMPACT{Auto-compact<br/>needed?}
-    COMPACT --> |Yes, >80% of window| SUMMARIZE[Summarize older messages]
-    COMPACT --> |No| OVERFLOW
+    START["Start: user prompt in conversation"] --> COMPACT{"Auto-compact needed?"}
+    COMPACT -->|"Yes, above 80%"| SUMMARIZE["Summarize older messages"]
+    COMPACT -->|No| OVERFLOW
     SUMMARIZE --> OVERFLOW
-    
-    OVERFLOW{Context >95%<br/>of window?} --> |Yes| TRUNCATE[Drop oldest<br/>non-system messages]
-    OVERFLOW --> |No| CALL
+
+    OVERFLOW{"Context above 95%?"} -->|Yes| TRUNCATE["Drop oldest non-system messages"]
+    OVERFLOW -->|No| CALL
     TRUNCATE --> CALL
-    
-    CALL[Call provider<br/>(with retry/backoff)] --> STREAM[Collect stream events:<br/>text deltas + tool calls]
-    
-    STREAM --> EMPTY{Empty response?}
-    EMPTY --> |Yes, count < 3| NUDGE["Append 'try again'<br/>message, loop back"]
+
+    CALL["Call provider with retry and backoff"] --> STREAM["Collect stream events"]
+
+    STREAM --> EMPTY{"Empty response?"}
+    EMPTY -->|"Yes, count under 3"| NUDGE["Append try-again message"]
     NUDGE --> COMPACT
-    EMPTY --> |Yes, count >= 3| STOP_EMPTY[Stop: repeated empty responses]
-    
-    EMPTY --> |No| TOOLS{Has tool calls?}
-    TOOLS --> |No| DONE[Done: append assistant<br/>message, return]
-    
-    TOOLS --> |Yes| LOOPDET{Identical to last<br/>3 calls?}
-    LOOPDET --> |Yes| BREAK["Inject 'try different<br/>approach' message"]
+    EMPTY -->|"Yes, count is 3"| STOP_EMPTY["Stop: repeated empty responses"]
+
+    EMPTY -->|No| TOOLS{"Has tool calls?"}
+    TOOLS -->|No| DONE["Done: return final message"]
+
+    TOOLS -->|Yes| LOOPDET{"Same as last 3 calls?"}
+    LOOPDET -->|Yes| BREAK["Inject try-different-approach nudge"]
     BREAK --> COMPACT
-    
-    LOOPDET --> |No| EXEC[Execute tool calls<br/>(parallel + sequential)]
-    EXEC --> APPEND[Append tool results<br/>to conversation]
-    APPEND --> ITER{Iteration <br/>< max (25)?}
-    ITER --> |Yes| COMPACT
-    ITER --> |No| STOP_MAX["Stop: max iterations<br/>reached"]
-    
+
+    LOOPDET -->|No| EXEC["Execute tools: parallel + sequential"]
+    EXEC --> APPEND["Append tool results to conversation"]
+    APPEND --> ITER{"Iteration under max 25?"}
+    ITER -->|Yes| COMPACT
+    ITER -->|No| STOP_MAX["Stop: max iterations reached"]
+
     style START fill:#2D5A3D,color:#fff
     style DONE fill:#3C73BD,color:#fff
     style STOP_EMPTY fill:#7B241C,color:#fff
