@@ -1,0 +1,26 @@
+# Subsystems
+
+Four subsystems landed on `dev` that aren't yet on `main`. Each is small enough that one person can load it in their head and big enough to be called out separately from the core agent loop.
+
+## RAG
+
+[`karna/rag/`](https://github.com/Viraj0518/Karna-GenAI-CLI/tree/dev/karna/rag) is a local knowledge-store subsystem built around a [`KnowledgeStore`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/store.py#L362) that embeds and retrieves document chunks. It supports two backends: a zero-dependency JSON-on-disk store ([`_JSONBackend`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/store.py#L162)) and a Chroma-based vector store ([`_ChromaBackend`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/store.py#L267), opt-in via `pip install karna[rag]`). Embeddings come from either a TF-IDF fallback ([`TFIDFEmbedder`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/embedder.py#L57)) or sentence-transformers ([`SentenceTransformerEmbedder`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/embedder.py#L136)); [`get_embedder`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/embedder.py#L166) picks the best one available. The chunker ([`chunk_text`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/chunker.py#L60), [`chunk_file`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/chunker.py#L165)) splits on paragraph boundaries with line-number metadata so retrieved chunks can link back to source. [`inject_rag_context`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/context.py#L87) is the agent-loop hook that prepends top-k matches as system context before each turn.
+
+## Multi-agent comms
+
+[`karna/comms/`](https://github.com/Viraj0518/Karna-GenAI-CLI/tree/dev/karna/comms) is the file-based inbox used by the `comms` tool to let agents send messages to each other. [`AgentInbox`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/comms/inbox.py#L43) owns per-agent directories under a comms root, and messages are serialised as [`AgentMessage`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/comms/message.py#L25) dataclasses with `from`/`to`/`subject`/`body`/timestamps. Agent names are validated by [`_validate_agent_name`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/comms/inbox.py#L34) to prevent path-traversal via the inbox directory. The LLM-facing surface is the [`comms` tool](./Tools-Reference#comms--inter-agent-messaging) with `send`/`check`/`read`/`reply` actions and a 1 MB body cap.
+
+## Cron scheduler
+
+[`karna/cron/`](https://github.com/Viraj0518/Karna-GenAI-CLI/tree/dev/karna/cron) is the scheduled-job subsystem. [`CronScheduler`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/scheduler.py#L36) ties together storage, execution, and the daemon loop; storage comes in two flavours, a TOML-backed [`CronStore`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/store.py#L60) for the canonical index and a YAML-per-job [`YAMLJobStore`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/jobs.py#L32) for human-editable job files. Cron expression parsing lives in [`parse_expression`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/expression.py#L161) / [`CronSpec`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/expression.py#L69), with [`next_fire_time`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/expression.py#L194) doing the walk to the next match. The daemon ([`run_daemon`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/daemon.py#L30)) polls via [`scan_and_fire`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/runner.py#L94), which calls [`run_job`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/runner.py#L68) on each due [`CronJob`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/cron/store.py#L28). Requires the `karna[cron]` extra (croniter + pyyaml).
+
+## Persona templates
+
+[`templates/`](https://github.com/Viraj0518/Karna-GenAI-CLI/tree/dev/templates) ships five seed personas that users drop in as `KARNA.md` at the root of a project to specialise Nellie's behaviour for a domain. The files are plain markdown instruction sets — pick the closest one, copy it, tweak it.
+
+- [KARNA.md](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/templates/KARNA.md) — the generic baseline persona.
+- [KARNA-engineering.md](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/templates/KARNA-engineering.md) — software-engineering focus: tests-first, commit hygiene, refactoring discipline.
+- [KARNA-research.md](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/templates/KARNA-research.md) — research/notebook/paper-reading focus.
+- [KARNA-data-science.md](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/templates/KARNA-data-science.md) — DS workflow: reproducibility, notebooks, pandas conventions.
+- [KARNA-bd.md](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/templates/KARNA-bd.md) — business-development persona.
+- [KARNA-health-comms.md](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/templates/KARNA-health-comms.md) — health communications persona.
