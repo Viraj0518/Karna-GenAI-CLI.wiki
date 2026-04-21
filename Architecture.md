@@ -2,6 +2,170 @@
 
 Nellie is a streaming tool-use agent with five clearly separated layers: the **agent loop** drives iteration, the **provider layer** abstracts the LLM API, **tools** are the agent's effectors, **sessions** persist conversation state to SQLite, and **memory/compaction** keep the context window from blowing up. This page walks through each in the order the code runs. Four **driver surfaces** wrap the same agent loop for different consumers — TUI (interactive), REST + SSE (HTTP clients), MCP (tool-server), and ACP (peer agents) — see the [Subsystems](./Subsystems) page and the dedicated [[REST-API]], [[ACP-Server]], [[Recipes]], and [[MCP-Memory]] pages for the new wrappers.
 
+## System-wide view
+
+The full architecture at a glance — every major component, grouped by layer:
+
+```mermaid
+flowchart TB
+    subgraph CLI["CLI Layer"]
+        entry["nellie (typer)"]
+        repl["Rich TUI / REPL"]
+        slash["Slash Commands"]
+    end
+
+    subgraph Agent["Agent Loop"]
+        loop["agent_loop / agent_loop_sync"]
+        compact["Auto-Compaction"]
+        circuit["Circuit Breaker"]
+        loopdet["Loop Detection"]
+    end
+
+    subgraph Provider["Provider Layer"]
+        router["Provider Router"]
+        or["OpenRouter"]
+        anth["Anthropic"]
+        oai["OpenAI"]
+        az["Azure"]
+        loc["Local/Ollama"]
+        vert["Vertex AI"]
+        bed["Bedrock"]
+        fo["Failover / MoA"]
+        cache["Prompt Cache"]
+    end
+
+    subgraph Tools["Tool Execution"]
+        dispatch["Parallel/Sequential Dispatch"]
+        bash["bash"]
+        read["read"]
+        write["write"]
+        edit["edit"]
+        grep["grep"]
+        glob["glob"]
+        git["git"]
+        ws["web_search"]
+        wf["web_fetch"]
+        browser["browser"]
+        db["db"]
+        nb["notebook"]
+        mon["monitor"]
+        task["task"]
+        mcp["MCP"]
+        comms["comms"]
+    end
+
+    subgraph Context["Context Injection"]
+        ctx["ContextManager"]
+        karna_md["KARNA.md"]
+        memory["Memory System"]
+        skills["Skills"]
+    end
+
+    subgraph Safety["Safety &amp; Permissions"]
+        perm["PermissionManager<br/>ALLOW / ASK / DENY"]
+        guards["Security Guards<br/>path · SSRF · scrub"]
+        hooks["Hook Dispatcher<br/>Pre/Post ToolUse"]
+    end
+
+    entry --> repl
+    repl --> slash
+    repl --> loop
+    loop --> router
+    router --> or & anth & oai & az & loc & vert & bed & fo
+    router --> cache
+    loop --> dispatch
+    dispatch --> bash & read & write & edit & grep & glob & git & ws & wf & browser & db & nb & mon & task & mcp & comms
+    loop --> compact
+    compact --> circuit
+    loop --> loopdet
+    loop --> ctx
+    ctx --> karna_md & memory & skills
+    dispatch --> perm
+    dispatch --> guards
+    loop --> hooks
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+```
+
+## Turn-by-turn sequence
+
+What actually happens when the user hits Enter on a prompt:
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant REPL as TUI / REPL
+    participant CTX as ContextManager
+    participant AL as Agent Loop
+    participant P as Provider
+    participant LLM as LLM API
+    participant TE as Tool Executor
+    participant T as Tool
+
+    U->>REPL: Types prompt
+    REPL->>CTX: Assemble context
+    CTX->>CTX: Load KARNA.md + CLAUDE.md
+    CTX->>CTX: Inject memories
+    CTX->>CTX: Inject active skills
+    REPL->>AL: Start agent_loop(conversation, tools)
+
+    loop Until no tool_calls or max_iterations
+        AL->>AL: Check auto-compaction trigger
+        AL->>P: Stream messages + tool defs
+        P->>LLM: API call (with retry/backoff)
+        LLM-->>P: Stream events
+        P-->>AL: StreamEvent (text deltas, tool calls)
+        AL-->>REPL: Forward text deltas (live render)
+
+        alt Model requests tool calls
+            AL->>AL: Detect tool loops
+            AL->>TE: Execute tool calls
+            TE->>TE: Partition parallel vs sequential
+
+            par Read-only tools (parallel)
+                TE->>T: grep, glob, read, web_fetch
+            end
+
+            loop Sequential tools (one at a time)
+                TE->>TE: Permission check (ALLOW/ASK/DENY)
+                TE->>TE: Safety check (path, SSRF, secrets)
+                TE->>T: bash, write, edit, db
+            end
+
+            T-->>TE: Tool results
+            TE-->>AL: Append to conversation
+        end
+    end
+
+    AL-->>REPL: Final assistant message
+    REPL->>REPL: Auto-extract memories
+    REPL-->>U: Render response
+```
+
+## System-prompt assembly
+
+Before every provider call, the system prompt is rebuilt from seven independent sources so project context, memory, skills, and git state all ride into the model together:
+
+```mermaid
+flowchart TB
+    BASE["Base system prompt"]:::core
+    KMD["KARNA.md content"]:::subsys
+    CMD["CLAUDE.md / .cursorrules"]:::subsys
+    MEM["Memory index + bodies"]:::subsys
+    SKL["Active skill instructions"]:::subsys
+    GIT["Git repo state"]:::subsys
+    ENV["Environment metadata"]:::subsys
+
+    BASE & KMD & CMD & MEM & SKL & GIT & ENV --> FINAL["Final System Prompt"]:::surface
+    FINAL --> PROV["Provider API Call"]:::core
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+```
+
 ## Agent loop
 
 The heart of the system is [`agent_loop`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L484) in [karna/agents/loop.py](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py). It's an async generator that yields `StreamEvent`s so the caller (the TUI, the cron runner, a subagent) can consume text deltas and tool calls in real time without waiting for the full turn to finish.
