@@ -171,9 +171,38 @@ Nellie also reads `CLAUDE.md` and `.cursorrules` if they exist. See [[KARNA-md-G
 
 ---
 
+---
+
+## Beyond the REPL — other ways to run Nellie
+
+The TUI is just one driver for the agent loop. Four more ship in the box:
+
+```bash
+# 1. REST + SSE server — any HTTP client can drive Nellie
+pip install 'karna[rest]'
+nellie serve --host 0.0.0.0 --port 3030
+# → see [[REST-API]] for the 10 endpoints + SSE frame shape
+
+# 2. ACP server — peer-to-peer agent↔agent via JSON-RPC stdio
+nellie acp serve
+# → see [[ACP-Server]] for methods + client examples
+
+# 3. MCP server exposing Nellie's memory as 4 tools
+nellie mcp serve-memory
+# → see [[MCP-Memory]] for the Claude Desktop config stanza
+
+# 4. Recipes — declarative YAML workflows
+pip install 'karna[recipes]'
+nellie run --recipe triage.yaml --param ticket_id=CDC-4021
+# → see [[Recipes]] for the full YAML schema
+```
+
+---
+
 ## Next Steps
 
 - [[Tools]] -- learn what tools Nellie has
 - [[Slash-Commands]] -- master the REPL commands
 - [[Skills]] -- create custom workflows
 - [[Memory-System]] -- understand how Nellie learns your preferences
+- [[REST-API]] / [[ACP-Server]] / [[Recipes]] / [[MCP-Memory]] -- drive Nellie from outside the TUI

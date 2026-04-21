@@ -1,6 +1,6 @@
 # Subsystems
 
-Four subsystems landed on `dev` that aren't yet on `main`. Each is small enough that one person can load it in their head and big enough to be called out separately from the core agent loop.
+Nellie's subsystems break into two groups. The first group (**RAG, comms, cron, persona templates**) lives outside the agent loop and supplies it with context or schedules. The second group (**REST server, ACP server, Recipes, Memory MCP**) wraps the agent loop as a driver surface for external consumers — each has its own page: [[REST-API]], [[ACP-Server]], [[Recipes]], [[MCP-Memory]].
 
 ## RAG
 
@@ -24,3 +24,19 @@ Four subsystems landed on `dev` that aren't yet on `main`. Each is small enough 
 - [KARNA-data-science.md](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/templates/KARNA-data-science.md) — DS workflow: reproducibility, notebooks, pandas conventions.
 - [KARNA-bd.md](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/templates/KARNA-bd.md) — business-development persona.
 - [KARNA-health-comms.md](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/templates/KARNA-health-comms.md) — health communications persona.
+
+## REST + SSE server
+
+[`karna/rest_server/`](https://github.com/Viraj0518/Karna-GenAI-CLI/tree/claude/alpha-nellie-rest-20260420/karna/rest_server) wraps the agent loop as a FastAPI app so any HTTP client can drive Nellie — desktop apps, web UIs, CI jobs. Launched by `nellie serve`. Sessions are in-memory per-process; each owns its own `Conversation` plus an `asyncio.Queue` of events that the `/v1/sessions/{id}/events` SSE endpoint drains. Workspace scoping flows through to the tools (bash cwd, write/edit allowed_roots). Optional extra: `pip install 'karna[rest]'`. See [[REST-API]] for the endpoint contract, SSE frame shape, and a client example.
+
+## ACP server (Agent Client Protocol)
+
+[`karna/acp_server/`](https://github.com/Viraj0518/Karna-GenAI-CLI/tree/claude/alpha-nellie-rest-20260420/karna/acp_server) is a JSON-RPC 2.0 server over stdio for **agent↔agent** conversation. Distinct from MCP (host↔extension); ACP lets a peer agent open a session and stream user prompts through Nellie while receiving `session/update` notifications in real time. Launched by `nellie acp serve`. Windows stdin reads hand off to a thread executor (ProactorEventLoop can't `connect_read_pipe(sys.stdin)`). See [[ACP-Server]] for methods, notification kinds, and integration recipes.
+
+## Recipe engine
+
+[`karna/recipes/`](https://github.com/Viraj0518/Karna-GenAI-CLI/tree/claude/alpha-nellie-rest-20260420/karna/recipes) is the declarative YAML layer. A recipe bundles instructions + typed parameter schema + tool allowlist + model pin + optional schedule. Jinja2 with `StrictUndefined` catches missing variables at render time, with a `{{var}}`-only fallback when Jinja2 isn't installed. Launched by `nellie run --recipe <path> --param k=v …`. See [[Recipes]] for the YAML schema and sub-recipe plumbing.
+
+## Memory MCP server
+
+[`karna/mcp_server/memory_server.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/6533f80/karna/mcp_server/memory_server.py) (commit `6533f80` on `claude/gamma-nellie-surfaces-20260420`) exposes Nellie's persistent memory as four MCP tools: `memory_list`, `memory_get`, `memory_save`, `memory_delete`. Launched by `nellie mcp serve-memory`. See [[MCP-Memory]] for tool definitions and a Claude Desktop config stanza. **Note:** gamma's G4 follow-up commit `1e2f353` inadvertently reverted this module; recovery is scheduled before the gamma branch merges into `dev`.

@@ -2,12 +2,19 @@
 
 **Start here**
 - [[Home]]
+- [[Getting-Started]]
 - [[Development]]
 
 **Design**
 - [[Architecture]]
 - [[Subsystems]]
 - [[Security-Model]]
+
+**Driver surfaces**
+- [[REST-API]]
+- [[ACP-Server]]
+- [[Recipes]]
+- [[MCP-Memory]]
 
 **Reference**
 - [[Tools-Reference]]

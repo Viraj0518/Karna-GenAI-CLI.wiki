@@ -1,6 +1,6 @@
 # Architecture
 
-Nellie is a streaming tool-use agent with five clearly separated layers: the **agent loop** drives iteration, the **provider layer** abstracts the LLM API, **tools** are the agent's effectors, **sessions** persist conversation state to SQLite, and **memory/compaction** keep the context window from blowing up. This page walks through each in the order the code runs.
+Nellie is a streaming tool-use agent with five clearly separated layers: the **agent loop** drives iteration, the **provider layer** abstracts the LLM API, **tools** are the agent's effectors, **sessions** persist conversation state to SQLite, and **memory/compaction** keep the context window from blowing up. This page walks through each in the order the code runs. Four **driver surfaces** wrap the same agent loop for different consumers — TUI (interactive), REST + SSE (HTTP clients), MCP (tool-server), and ACP (peer agents) — see the [Subsystems](./Subsystems) page and the dedicated [[REST-API]], [[ACP-Server]], [[Recipes]], and [[MCP-Memory]] pages for the new wrappers.
 
 ## Agent loop
 
@@ -45,3 +45,16 @@ Two complementary surfaces sit on top. [`UserProfile`](https://github.com/Viraj0
 When a conversation approaches the context-window budget, [`should_compact`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L83) triggers an LLM-driven summary of the oldest messages. [`auto_compact`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L123) formats the discarded middle with [`_format_middle`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L95), asks a cheap model to summarise, and splices the summary back into the conversation.
 
 The [`Compactor`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L215) class bundles this as an injectable dependency of `agent_loop` — so tests can use a fake compactor, and the cron runner can configure a different budget than the interactive REPL. Failures raise [`CompactionError`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/compaction/compactor.py#L52), which the loop catches and degrades to truncation.
+
+## Driver surfaces (wrappers around the agent loop)
+
+The same `agent_loop` is driven by four independent entry points. Each adds session scoping, a transport, and a notification/event envelope appropriate to its consumer.
+
+- **TUI REPL** — `karna/tui/repl.py`, launched by `nellie` (no subcommand). Interactive, human-facing.
+- **REST + SSE** — `karna/rest_server/`, launched by `nellie serve`. 10 endpoints (`/health`, `/v1/tools`, session CRUD, `POST /v1/sessions/{id}/messages`, `GET /v1/sessions/{id}/events` SSE). Covered on [[REST-API]].
+- **ACP (Agent Client Protocol)** — `karna/acp_server/`, launched by `nellie acp serve`. JSON-RPC 2.0 over stdio for peer agents (another Nellie, an IDE plugin, a test harness). Covered on [[ACP-Server]].
+- **MCP (Model Context Protocol)** — `karna/mcp_server/`, launched by `nellie mcp serve`. Exposes a single `nellie_agent` tool to any MCP host (Claude Desktop, Goose, …). A separate **Memory MCP** server (`nellie mcp serve-memory`) exposes Nellie's persistent memory as four tools (`memory_list/get/save/delete`) — see [[MCP-Memory]].
+
+All four wrappers share the tool registry and the `Conversation` model; what differs is the transport and the event envelope. Tools get scoped to a session's `workspace` so concurrent sessions don't clobber each other's write/edit allowed_roots or bash cwd.
+
+The [[Recipes]] page covers the declarative YAML layer that feeds the agent loop without any of these wrappers — `nellie run --recipe <file>` loads a recipe, resolves parameters through Jinja2, filters tools to the recipe's allowlist, and dispatches one turn.
