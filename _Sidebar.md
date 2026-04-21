@@ -19,6 +19,7 @@
 **Reference**
 - [[Tools-Reference]]
 - [[TUI-Guide]]
+- [[CC-Component-Library]]
 
 **Repo**
 - [README](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/README.md)
