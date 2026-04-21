@@ -2,6 +2,30 @@
 
 Nellie's configuration lives in `~/.karna/config.toml` and is backed by a Pydantic model (`KarnaConfig`). The config is created with defaults on first run and can be edited manually or through CLI commands.
 
+Config resolution walks top-to-bottom — the first layer that defines a value wins, so a CLI flag always overrides an env var, which in turn overrides `config.toml`:
+
+```mermaid
+flowchart TD
+    CLI["CLI flag<br/>--model, --temperature, …"]:::surface
+    Env["Environment variable<br/>OPENROUTER_API_KEY, KARNA_HOME, …"]:::core
+    Toml["~/.karna/config.toml<br/>KarnaConfig (Pydantic)"]:::subsys
+    Defaults["Built-in defaults<br/>openrouter/auto, temp=0.7, …"]:::subsys
+    Effective["Effective config<br/>(per session)"]:::good
+
+    CLI -- "overrides" --> Env
+    Env -- "overrides" --> Toml
+    Toml -- "overrides" --> Defaults
+    Defaults --> Effective
+    Toml --> Effective
+    Env --> Effective
+    CLI --> Effective
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ---
 
 ## config.toml Reference

@@ -2,6 +2,34 @@
 
 Nellie's subsystems break into two groups. The first group (**RAG, comms, cron, persona templates**) lives outside the agent loop and supplies it with context or schedules. The second group (**REST server, ACP server, Recipes, Memory MCP**) wraps the agent loop as a driver surface for external consumers — each has its own page: [[REST-API]], [[ACP-Server]], [[Recipes]], [[MCP-Memory]].
 
+The four context-feeding subsystems all sit parallel to the agent loop — each one injects or schedules, none of them owns the turn:
+
+```mermaid
+flowchart TB
+    Loop["Agent Loop<br/>(turn → tool → turn)"]:::core
+
+    subgraph Context["Context feeders"]
+        direction LR
+        RAG["RAG<br/>karna/rag/<br/>top-k chunks → system msg"]:::subsys
+        Templates["Persona templates<br/>templates/KARNA*.md<br/>project instructions"]:::subsys
+    end
+
+    subgraph Schedulers["Schedulers & channels"]
+        direction LR
+        Comms["Multi-agent comms<br/>karna/comms/<br/>file-based inbox"]:::subsys
+        Cron["Cron scheduler<br/>karna/cron/<br/>fires recipes on schedule"]:::subsys
+    end
+
+    RAG -- "inject_rag_context" --> Loop
+    Templates -- "system prompt" --> Loop
+    Comms -- "send/check/read/reply tool" --> Loop
+    Cron -- "scheduled runs" --> Loop
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+```
+
 ## RAG
 
 [`karna/rag/`](https://github.com/Viraj0518/Karna-GenAI-CLI/tree/dev/karna/rag) is a local knowledge-store subsystem built around a [`KnowledgeStore`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/store.py#L362) that embeds and retrieves document chunks. It supports two backends: a zero-dependency JSON-on-disk store ([`_JSONBackend`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/store.py#L162)) and a Chroma-based vector store ([`_ChromaBackend`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/store.py#L267), opt-in via `pip install karna[rag]`). Embeddings come from either a TF-IDF fallback ([`TFIDFEmbedder`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/embedder.py#L57)) or sentence-transformers ([`SentenceTransformerEmbedder`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/embedder.py#L136)); [`get_embedder`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/embedder.py#L166) picks the best one available. The chunker ([`chunk_text`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/chunker.py#L60), [`chunk_file`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/chunker.py#L165)) splits on paragraph boundaries with line-number metadata so retrieved chunks can link back to source. [`inject_rag_context`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/rag/context.py#L87) is the agent-loop hook that prepends top-k matches as system context before each turn.

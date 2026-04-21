@@ -4,6 +4,48 @@ Slash commands control the session from within the REPL. They start with `/` and
 
 Nellie supports fuzzy prefix matching: typing `/m` resolves to `/model`, `/co` resolves to `/compact` (if unambiguous).
 
+The 21 commands fall into four panels by intent — session lifecycle, context mutation, autonomous execution, and utility:
+
+```mermaid
+flowchart TB
+    REPL["REPL dispatcher<br/>fuzzy prefix match"]:::surface
+    subgraph Session["Session (4)"]
+        S1["/history"]
+        S2["/clear"]
+        S3["/sessions"]
+        S4["/resume"]
+    end
+    subgraph Context["Context (7)"]
+        C1["/model"]
+        C2["/system"]
+        C3["/cost"]
+        C4["/compact"]
+        C5["/tools"]
+        C6["/skills"]
+        C7["/memory"]
+    end
+    subgraph Advanced["Advanced (3)"]
+        A1["/loop"]
+        A2["/plan"]
+        A3["/do"]
+    end
+    subgraph Utility["Utility (7)"]
+        U1["/copy"]
+        U2["/paste"]
+        U3["/help"]
+        U4["/exit"]
+        U5["/quit"]
+    end
+    REPL --> Session
+    REPL --> Context
+    REPL --> Advanced
+    REPL --> Utility
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    class Session,Context,Advanced,Utility subsys
+    class S1,S2,S3,S4,C1,C2,C3,C4,C5,C6,C7,A1,A2,A3,U1,U2,U3,U4,U5 subsys
+```
+
 ---
 
 ## Complete Reference

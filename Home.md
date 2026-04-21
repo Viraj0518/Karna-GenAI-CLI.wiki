@@ -6,6 +6,43 @@ This wiki tracks the `dev` branch on [Viraj0518/Karna-GenAI-CLI](https://github.
 
 Start with [Getting Started](./Development) if you want to run it, [Architecture](./Architecture) if you want to understand it, or [Tools Reference](./Tools-Reference) if you want to know what it can do.
 
+At a glance, the same agent loop sits behind five independent surfaces, and every surface shares the tool registry, session store, and provider layer:
+
+```mermaid
+flowchart TB
+    TUI["TUI REPL<br/>nellie"]:::surface
+    REST["REST + SSE<br/>nellie serve"]:::surface
+    ACP["ACP server<br/>nellie acp serve"]:::surface
+    MCP["MCP server<br/>nellie mcp serve"]:::surface
+    REC["Recipes<br/>nellie run --recipe"]:::surface
+
+    LOOP["agent_loop<br/>karna/agents/loop.py"]:::core
+
+    TOOLS["20 built-in tools"]:::subsys
+    SESS["Sessions (SQLite + FTS5)"]:::subsys
+    MEM["Memory + RAG"]:::subsys
+    PROV["Provider layer<br/>Anthropic / OpenAI / OpenRouter /<br/>Azure / Vertex / Bedrock / Local"]:::subsys
+    ROUTER["Cost-aware router<br/>+ failover"]:::subsys
+
+    TUI --> LOOP
+    REST --> LOOP
+    ACP --> LOOP
+    MCP --> LOOP
+    REC --> LOOP
+
+    LOOP --> TOOLS
+    LOOP --> SESS
+    LOOP --> MEM
+    LOOP --> ROUTER
+    ROUTER --> PROV
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef bad fill:#E57373,stroke:#C62828,color:#fff
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ---
 
 ## Pages

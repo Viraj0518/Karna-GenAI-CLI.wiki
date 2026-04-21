@@ -2,6 +2,37 @@
 
 Nellie connects to LLMs through a pluggable provider system. Every provider implements the `BaseProvider` ABC with three methods: `complete()`, `stream()`, and `list_models()`. The provider registry supports lazy imports for fast startup.
 
+The provider hierarchy splits into **five direct providers** that talk to concrete LLM endpoints and **three meta-providers** that wrap the direct ones for composition:
+
+```mermaid
+flowchart TB
+    Agent["Agent Loop"]:::surface
+    subgraph Meta["Meta Providers (composable)"]
+        Failover["Failover<br/>key rotation"]:::core
+        MoA["Mixture of Agents<br/>synthesize N"]:::core
+        Router["Cost-Aware Router<br/>cheapest-first"]:::core
+    end
+    subgraph Direct["Direct Providers"]
+        OR["OpenRouter"]:::subsys
+        AN["Anthropic"]:::subsys
+        OAI["OpenAI"]:::subsys
+        AZ["Azure OpenAI"]:::subsys
+        LOC["Local<br/>Ollama / vLLM"]:::subsys
+        VX["Vertex AI"]:::subsys
+        BR["Bedrock"]:::subsys
+    end
+    Agent --> Failover
+    Agent --> MoA
+    Agent --> Router
+    Agent -.direct.-> Direct
+    Failover --> Direct
+    MoA --> Direct
+    Router --> Direct
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+```
+
 ---
 
 ## Provider Table
@@ -198,7 +229,27 @@ For models not in the pricing table (e.g., OpenRouter-routed models), cost is es
 
 ## Failover and Multi-Credential
 
-The `FailoverProvider` supports multiple API keys and automatic rotation:
+The `FailoverProvider` supports multiple API keys and automatic rotation. Every call flows through the same credential-pooling → retry → cost-tracking pipeline:
+
+```mermaid
+flowchart LR
+    Call["complete() / stream()"]:::surface
+    Pool["Credential Pool<br/>~/.karna/credentials/"]:::core
+    Retry{"Retry?<br/>429 / 5xx"}:::core
+    Rotate["Rotate Key<br/>deprioritize failing"]:::subsys
+    Cost["Cost Tracker<br/>usage + pricing"]:::core
+    Out["Response"]:::good
+    Err["Exhausted"]:::bad
+    Call --> Pool --> Retry
+    Retry -- "ok" --> Cost --> Out
+    Retry -- "fail" --> Rotate --> Retry
+    Rotate -. "no keys left" .-> Err
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef bad fill:#E57373,stroke:#C62828,color:#fff
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
 
 - **Key rotation:** Cycles through configured keys on 429/5xx errors
 - **Automatic fallback:** Switches to the next key without user intervention

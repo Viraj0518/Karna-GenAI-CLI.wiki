@@ -4,6 +4,41 @@ Nellie's threat model assumes the LLM is an untrusted party: its output can be (
 
 This page covers the hardening in place on the `dev` branch at commit `97515e1`.
 
+Each attack vector maps to a dedicated guard — compromise requires bypassing both the tool surface and the named function in `karna/security/guards.py`:
+
+```mermaid
+flowchart LR
+    subgraph Attacks["Attack surface (from LLM output)"]
+        direction TB
+        A1["Path traversal<br/>../../etc/passwd"]:::bad
+        A2["SSRF<br/>http://169.254.169.254"]:::bad
+        A3["Secret leakage<br/>sk-…, AKIA…, PEM"]:::bad
+        A4["Dangerous command<br/>rm -rf /, curl | sh"]:::bad
+        A5["Prompt injection<br/>poisoned tool output"]:::bad
+    end
+
+    subgraph Guards["Guards in karna/security/guards.py"]
+        direction TB
+        G1["is_safe_path<br/>+ allowed_roots"]:::good
+        G2["is_safe_url<br/>+ Playwright route hook"]:::good
+        G3["scrub_secrets<br/>regex redaction"]:::good
+        G4["check_dangerous_command<br/>+ safe_mode block"]:::good
+        G5["Permissions + notebook<br/>subprocess sandbox"]:::good
+    end
+
+    A1 --> G1
+    A2 --> G2
+    A3 --> G3
+    A4 --> G4
+    A5 --> G5
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef bad fill:#E57373,stroke:#C62828,color:#fff
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ## Path-traversal guard
 
 [`is_safe_path`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/security/guards.py#L57) decides whether a filesystem path is reachable from the current working directory and isn't sensitive. Sensitive locations are:

@@ -12,6 +12,27 @@ nellie serve --host 0.0.0.0 --port 3030
 
 Defaults bind `127.0.0.1:3030`. Override with `--host` / `--port`.
 
+End-to-end path from an HTTP client through the agent loop and back out over SSE:
+
+```mermaid
+flowchart LR
+    Client[HTTP Client]:::surface -->|POST /v1/sessions| REST[FastAPI Server]:::core
+    Client -->|POST /messages| REST
+    Client -.->|GET /events SSE| REST
+    REST --> Loop[Agent Loop]:::core
+    Loop --> Provider[LLM Provider]:::subsys
+    Loop --> Dispatch[Tool Dispatch]:::subsys
+    Dispatch --> Tools[(read / write / bash / ...)]:::subsys
+    Provider --> Loop
+    Dispatch --> Loop
+    Loop -->|text / tool_call / tool_result / done| Queue[SSE Queue]:::core
+    Queue -.->|data: json| Client
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+```
+
 ## Endpoints
 
 | Method | Path | Purpose |

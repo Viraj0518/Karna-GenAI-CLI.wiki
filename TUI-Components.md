@@ -32,6 +32,42 @@ the Nellie's edge is its chrome: the `✦ Thinking…` panel with live token cou
 
 ---
 
+The 11 modules group into four logical clusters — content rendering, runtime control, input primitives, and dialogs:
+
+```mermaid
+flowchart TB
+    Lib["karna.tui.cc_components<br/>(11 modules · 81 symbols)"]:::core
+    subgraph Content["Content"]
+        Chat["chat.py"]
+        MD["markdown.py"]
+        Diffs["diffs.py"]
+    end
+    subgraph Control["Control"]
+        Status["status.py"]
+        Spin["spinners.py"]
+        Tasks["tasks.py"]
+    end
+    subgraph Input["Input"]
+        In["input.py"]
+        Search["search.py"]
+        Pickers["pickers.py"]
+    end
+    subgraph Dialogs["Dialogs"]
+        Perms["permissions.py"]
+        Dlg["dialogs.py"]
+    end
+    Lib --> Content
+    Lib --> Control
+    Lib --> Input
+    Lib --> Dialogs
+    class Content,Control,Input,Dialogs subsys
+    class Chat,MD,Diffs,Status,Spin,Tasks,In,Search,Pickers,Perms,Dlg subsys
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+```
+
+---
+
 ## Module map
 
 | Module | Upstream Nellie source | Public surface | Tests |

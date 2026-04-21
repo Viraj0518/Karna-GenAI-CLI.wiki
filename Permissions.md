@@ -12,6 +12,40 @@ Nellie's permission system controls which tool calls are auto-approved, which re
 | **ASK** | User prompted before execution | File-mutating tools, shell commands |
 | **DENY** | Unconditionally blocked | Dangerous operations |
 
+The end-to-end path a tool call takes through the permission manager:
+
+```mermaid
+flowchart TD
+    Call["Tool call requested"]:::surface
+    Eval["PermissionManager.check<br/>(rules in order)"]:::core
+    Allow["ALLOW<br/>execute immediately"]:::good
+    Deny["DENY<br/>block, return error"]:::bad
+    Ask["ASK<br/>prompt user"]:::subsys
+
+    Call --> Eval
+    Eval -- "match: deny_patterns / session deny / rule=deny" --> Deny
+    Eval -- "match: allow_patterns / session allow / rule=allow" --> Allow
+    Eval -- "no match or rule=ask" --> Ask
+
+    Ask --> Y["y — allow once"]:::good
+    Ask --> YY["Y — allow always<br/>write to ~/.karna/permissions.toml"]:::good
+    Ask --> N["n — deny once"]:::bad
+    Ask --> NN["N — deny always<br/>session-scoped"]:::bad
+
+    Y --> Exec["Execute tool"]:::good
+    YY --> Exec
+    Allow --> Exec
+    N --> Block["Block this call"]:::bad
+    NN --> Block
+    Deny --> Block
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef bad fill:#E57373,stroke:#C62828,color:#fff
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ---
 
 ## Evaluation Order

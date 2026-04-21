@@ -68,6 +68,38 @@ python -m build
 
 Produces wheels in `dist/`. The build config is minimal — setuptools, package discovery in [[tool.setuptools.packages.find]](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/pyproject.toml#L58) includes `karna*` and excludes `research*`, `tests*`, `docs*`.
 
+## Contribution paths
+
+Three common kinds of extension share the same shape — subclass, register, test — but hit different files in the tree:
+
+```mermaid
+flowchart TB
+    START["New contribution"]:::core --> KIND{"What kind?"}
+
+    KIND -->|New tool| T1["Subclass BaseTool<br/>karna/tools/base.py"]:::subsys
+    T1 --> T2["Add security guards<br/>(path / url / command)"]:::subsys
+    T2 --> T3["Register in tool-loading path<br/>karna/tui/repl.py"]:::subsys
+
+    KIND -->|New provider| P1["Subclass BaseProvider<br/>karna/providers/base.py"]:::subsys
+    P1 --> P2["Implement streaming complete()<br/>+ tool envelope"]:::subsys
+    P2 --> P3["Register in provider factory"]:::subsys
+
+    KIND -->|New skill| S1["Create .md under<br/>~/.karna/skills/"]:::subsys
+    S1 --> S2["YAML frontmatter:<br/>name / description / triggers"]:::subsys
+    S2 --> S3["Body = instructions"]:::subsys
+
+    T3 --> TEST["pytest tests/<br/>ruff check karna/"]:::good
+    P3 --> TEST
+    S3 --> TEST
+    TEST --> PR["Open PR against dev"]:::good
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef bad fill:#E57373,stroke:#C62828,color:#fff
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ## Contributing new tools
 
 Every tool is a subclass of [`BaseTool`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tools/base.py#L16). The minimum:

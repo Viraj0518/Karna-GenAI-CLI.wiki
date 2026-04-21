@@ -1,5 +1,27 @@
 # FAQ
 
+The first three questions below cover roughly 80% of new-user failures. Use this tree to jump straight to the right one:
+
+```mermaid
+flowchart TB
+    START["nellie won't start / won't respond"]:::core --> Q1{"Does<br/>'nellie --version'<br/>work?"}
+    Q1 -->|No| A1["command not found<br/>check PATH / reinstall"]:::bad
+    Q1 -->|Yes| Q2{"Any API key set?<br/>$OPENROUTER_API_KEY"}
+    Q2 -->|No| A2["Set env var or<br/>nellie auth login"]:::bad
+    Q2 -->|Yes| Q3{"Is the model id<br/>valid?"}
+    Q3 -->|No| A3["nellie model set<br/>openrouter:&lt;id&gt;"]:::bad
+    Q3 -->|Yes| Q4{"Seeing 429s or<br/>context overflow?"}
+    Q4 -->|429| A4["Wait 60s or switch<br/>model"]:::subsys
+    Q4 -->|Context| A5["Type /compact in REPL"]:::subsys
+    Q4 -->|Neither| OK["Working as expected"]:::good
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef bad fill:#E57373,stroke:#C62828,color:#fff
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ---
 
 ## Installation & Setup

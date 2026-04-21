@@ -23,6 +23,27 @@ nellie run --recipe triage.yaml \
 
 `--param key=value` is repeatable. `--workspace` (optional) scopes bash cwd + write/edit allowed_roots. On success the CLI prints the agent's final text; on failure it prints the halt reason + last few errors and exits non-zero.
 
+A recipe flows from CLI input through loading, parameter coercion, Jinja rendering, and sub-recipe expansion before handing off to the agent loop:
+
+```mermaid
+flowchart TD
+    User[nellie run --recipe + --param ...]:::surface --> Loader[load_recipe YAML]:::core
+    Loader --> Coerce[Parameter coercion<br/>string / int / number / bool]:::subsys
+    Coerce -->|missing required| Err[ValueError]:::bad
+    Coerce --> Subs[Sub-recipe expansion]:::subsys
+    Subs --> Render[Jinja2 StrictUndefined<br/>instructions template]:::subsys
+    Render --> Allow[Extensions allowlist<br/>filter registered tools]:::subsys
+    Allow --> Loop[Agent Loop]:::core
+    Loop -->|success| Out[final text]:::good
+    Loop -->|halt: max_iterations / error| Fail[non-zero exit]:::bad
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef bad fill:#E57373,stroke:#C62828,color:#fff
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ## YAML schema
 
 ```yaml

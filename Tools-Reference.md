@@ -4,6 +4,23 @@ Nellie ships 20 built-in tools. Every one is a subclass of [`BaseTool`](https://
 
 Several tools depend on optional `pip install karna[<extra>]` groups. These are called out per-tool below.
 
+The 20 tools cluster into seven categories; every call flows through the same dispatch path with safety guards layered in:
+
+```mermaid
+flowchart LR
+    Agent[Agent Loop]:::core --> Dispatch[Tool Dispatch + Safety Guards]:::core
+    Dispatch --> FS[Filesystem<br/>read / write / edit]:::subsys
+    Dispatch --> Search[Search<br/>grep / glob]:::subsys
+    Dispatch --> Exec[Execution<br/>bash / git / monitor / notebook]:::subsys
+    Dispatch --> Web[Web<br/>web_search / web_fetch / browser]:::subsys
+    Dispatch --> Data[Data<br/>db / document / image]:::subsys
+    Dispatch --> Meta[Meta<br/>task / mcp / comms]:::subsys
+    Dispatch --> IO[I/O<br/>clipboard / voice]:::subsys
+
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+```
+
 ---
 
 ## Filesystem

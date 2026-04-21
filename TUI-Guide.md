@@ -4,6 +4,29 @@
 
 Nellie's terminal UI is a prompt_toolkit `Application` with a split-pane layout: a scrollable output window on top, a status bar, and a persistent input window below. The legacy implementation lives in [`karna/tui/repl.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tui/repl.py); the entry point is [`run_repl`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tui/repl.py#L838).
 
+The REPL coordinates three concurrent actors — the input loop, the agent task, and the output writer — that share state via `REPLState`. The new `hermes_repl` wraps the whole thing in a `patch_stdout()` context so Rich writes never fight prompt_toolkit for stdout:
+
+```mermaid
+flowchart LR
+    subgraph PS["patch_stdout() context (hermes_repl)"]
+        App["prompt_toolkit Application<br/>(full_screen=False)"]:::surface
+        subgraph Actors["Concurrent actors"]
+            Loop["Input Loop<br/>accept handler"]:::core
+            Agent["Agent Task<br/>_run_agent_turn"]:::core
+            Writer["TUIOutputWriter<br/>ring buffer 5k lines"]:::core
+        end
+        State["REPLState<br/>input_queue · cost · ctx · scroll_locked"]:::subsys
+    end
+    Loop -- "enqueue steering" --> State
+    State -- "queued msg at boundary" --> Agent
+    Agent -- "render chunks" --> Writer
+    Writer -- "update view" --> App
+    Loop --> App
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+```
+
 ## Layout
 
 The layout is built in [`_build_application`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tui/repl.py#L697). Output is rendered into a capped-size buffer owned by [`TUIOutputWriter`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tui/repl.py#L152) — it holds at most `_MAX_OUTPUT_LINES` (5,000) rendered chunks. When a tool dumps a 100 MB CSV the ring buffer evicts the oldest chunks rather than starving the render loop; eviction is size-exact (`del lst[:overflow]`) so nothing more than necessary is lost. A [`RedirectedConsole`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tui/repl.py#L248) routes every Rich `print()` through the writer so Rich output never fights prompt_toolkit for stdout.

@@ -22,6 +22,33 @@ Any ACP-speaking client connects with a launch spec like:
 { "command": "nellie", "args": ["acp", "serve"] }
 ```
 
+The full lifecycle of an ACP session — handshake, session creation, streaming prompt, optional cancel, and shutdown:
+
+```mermaid
+sequenceDiagram
+    participant Peer as Peer Agent
+    participant ACP as nellie acp serve
+    participant Loop as Agent Loop
+
+    Peer->>ACP: initialize
+    ACP-->>Peer: {protocolVersion, capabilities}
+    Peer->>ACP: session/new {workspace, model}
+    ACP-->>Peer: {session_id}
+    Peer->>ACP: session/prompt {session_id, prompt}
+    ACP->>Loop: run turn
+    loop while streaming
+        Loop-->>ACP: chunk
+        ACP--)Peer: session/update (text | tool_call | tool_result)
+    end
+    opt user aborts
+        Peer->>ACP: session/cancel
+        ACP--)Peer: session/update (cancelled)
+    end
+    ACP-->>Peer: {text, halt, errors}
+    Peer->>ACP: shutdown
+    ACP-->>Peer: {}
+```
+
 ## Methods
 
 Requests are JSON-RPC 2.0: `{"jsonrpc": "2.0", "id": <n>, "method": "<name>", "params": {...}}`.

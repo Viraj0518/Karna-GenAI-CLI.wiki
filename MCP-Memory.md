@@ -6,6 +6,28 @@ Source: [`karna/mcp_server/memory_server.py`](https://github.com/Viraj0518/Karna
 
 > **Status note:** gamma's follow-up commit `1e2f353` on the same branch inadvertently reverted `memory_server.py`, the `nellie mcp serve-memory` CLI command, and the `docs/mcp_servers.md` doc. The file + wiring are being recovered before the gamma branch merges into `dev`. Until recovery lands, pin to `6533f80` or wait for the fix. Everything below describes the shipped surface.
 
+How an external MCP host reaches into Nellie's on-disk memory store via the four tools:
+
+```mermaid
+flowchart LR
+    CD[Claude Desktop]:::surface -->|stdio JSON-RPC| MCP
+    Cursor[Cursor / Goose / Zed]:::surface -->|stdio JSON-RPC| MCP
+    MCP[nellie mcp serve-memory]:::core --> List[memory_list]:::subsys
+    MCP --> Get[memory_get]:::subsys
+    MCP --> Save[memory_save]:::subsys
+    MCP --> Del[memory_delete]:::subsys
+    List --> Index[(MEMORY.md index)]:::subsys
+    Get --> Store
+    Save --> Store
+    Del --> Store
+    Store[(~/.karna/memory/<type>/*.md)]:::subsys
+    Store -.->|shared with| TUI[Nellie TUI / Agent]:::core
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+```
+
 ## Launch
 
 ```bash

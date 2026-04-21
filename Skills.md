@@ -12,6 +12,28 @@ A skill is a markdown file with YAML frontmatter that contains:
 
 Skills live in `~/.karna/skills/` and are loaded automatically by the `SkillManager` at startup.
 
+The full lifecycle — from dropping a `.md` file into the skills directory to having its instructions injected into the next LLM call:
+
+```mermaid
+flowchart LR
+    Drop["File drop<br/>~/.karna/skills/*.md"]:::subsys
+    Load["SkillManager.load_all<br/>(startup)"]:::core
+    Registry["Skill Registry<br/>enabled skills"]:::core
+    Input["User input"]:::surface
+    Match{"Trigger match?<br/>/slash or keyword"}:::core
+    Inject["Inject into<br/>system prompt"]:::good
+    Skip["No injection"]:::subsys
+    Drop --> Load --> Registry
+    Input --> Match
+    Registry --> Match
+    Match -- "yes" --> Inject
+    Match -- "no" --> Skip
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ---
 
 ## Skill File Format

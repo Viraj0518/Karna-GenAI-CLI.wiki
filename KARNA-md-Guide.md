@@ -15,6 +15,25 @@ A markdown file at the root of your project that contains:
 
 Its contents are injected into Nellie's system prompt at the start of every conversation, giving the model persistent project awareness.
 
+The lifecycle of a `KARNA.md` file from project root to active agent context:
+
+```mermaid
+flowchart LR
+    Disk["KARNA.md<br/>(+ CLAUDE.md, .cursorrules, …)"]:::subsys
+    Discover["1. Discovered<br/>walk up from cwd"]:::core
+    Parse["2. Parsed<br/>read markdown, concat siblings"]:::core
+    Inject["3. Injected<br/>prepended to system prompt"]:::core
+    Reference["4. Referenced<br/>model cites stack / conventions / boundaries"]:::good
+
+    Disk --> Discover --> Parse --> Inject --> Reference
+    Reference -. "guides each turn" .-> Loop["Agent Loop"]:::surface
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ---
 
 ## Detection Hierarchy

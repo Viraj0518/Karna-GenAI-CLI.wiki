@@ -20,6 +20,24 @@ Tools inherit from [`BaseTool`](https://github.com/Viraj0518/Karna-GenAI-CLI/blo
 
 Argument parsing is tolerant: [`_parse_tool_arguments`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/agents/loop.py#L320) repairs malformed JSON where it can rather than propagating the error back to the model. See [Tools Reference](./Tools-Reference) for the full tool list.
 
+The dispatcher splits incoming tool calls by the `sequential` flag and runs the two groups accordingly — independent reads fan out in parallel, mutating tools are serialised behind a lock:
+
+```mermaid
+flowchart LR
+    CALLS["Tool calls from model"]:::core --> SPLIT{"sequential flag?"}
+    SPLIT -->|False<br/>read/grep/glob/web_fetch/...| PAR["Run concurrently<br/>asyncio.gather"]:::good
+    SPLIT -->|True<br/>bash/write/edit/db| SEQ["Run one at a time<br/>serialised"]:::bad
+    PAR --> MERGE["Merge results in call order"]:::subsys
+    SEQ --> MERGE
+    MERGE --> APPEND["Append to conversation<br/>loop iterates"]:::core
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef bad fill:#E57373,stroke:#C62828,color:#fff
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ## Provider abstraction
 
 All LLM traffic goes through [`BaseProvider`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/base.py#L112), which defines a streaming `complete()` interface + token accounting. Concrete implementations cover the real-world set: [Anthropic](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/anthropic.py), [OpenAI](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/openai.py), [OpenRouter](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/openrouter.py), [Azure](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/azure.py), [Vertex](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/vertex.py), [Bedrock](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/bedrock.py), and a [local](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/providers/local.py) (Ollama-compatible) backend.

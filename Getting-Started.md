@@ -1,5 +1,23 @@
 # Getting Started
 
+The path from zero to a running REPL is four steps — install the package, configure a provider API key, point Nellie at a model, and launch it inside a project directory:
+
+```mermaid
+flowchart LR
+    INSTALL["pip install -e .<br/>(or install.sh / Docker)"]:::core --> KEY["Export API key<br/>OPENROUTER_API_KEY=..."]:::core
+    KEY --> MODEL["nellie model set<br/>openrouter:qwen/qwen3-coder"]:::core
+    MODEL --> VERIFY{"nellie config show<br/>looks right?"}
+    VERIFY -->|Yes| RUN["cd project && nellie<br/>REPL ready"]:::good
+    VERIFY -->|No| FIX["Check PATH,<br/>re-auth, re-set model"]:::bad
+    FIX --> VERIFY
+
+    classDef surface fill:#3C73BD,stroke:#1a4780,color:#fff
+    classDef core fill:#5A8FCC,stroke:#3C73BD,color:#fff
+    classDef subsys fill:#E8EEF5,stroke:#5A8FCC,color:#333
+    classDef bad fill:#E57373,stroke:#C62828,color:#fff
+    classDef good fill:#81C784,stroke:#2E7D32,color:#fff
+```
+
 ---
 
 ## Prerequisites
