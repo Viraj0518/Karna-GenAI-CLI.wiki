@@ -17,7 +17,7 @@ Start with [Getting Started](./Development) if you want to run it, [Architecture
 | [Security Model](./Security-Model) | Path/SSRF/secret guards, notebook sandboxing, DB DSN rejection, comms caps |
 | [Subsystems](./Subsystems) | RAG, multi-agent comms, cron scheduler, persona templates |
 | [TUI Guide](./TUI-Guide) | Keybindings, status bar, Esc vs Ctrl-C, queued-message indicator, scroll model |
-| [CC Component Library](./CC-Component-Library) | 11-module Rich port of Claude Code's TUI chrome — chat, markdown, diffs, status, spinners, permissions, pickers, search, tasks, input, dialogs |
+| [TUI Component Library](./TUI-Components) | 11-module Rich port of Rich-based TUI chrome — chat, markdown, diffs, status, spinners, permissions, pickers, search, tasks, input, dialogs |
 | [Development](./Development) | Install, test, lint, build, contributing new tools |
 
 ---

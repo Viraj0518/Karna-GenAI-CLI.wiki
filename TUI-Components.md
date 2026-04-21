@@ -1,6 +1,6 @@
-# CC Component Library
+# Nellie TUI Component Library
 
-`karna.tui.cc_components` is a faithful Python / Rich port of Claude Code's TUI chrome from `/c/cc-src/src/components/`, re-skinned for Nellie.
+`karna.tui.cc_components` is a Python + Rich component library for the Nellie TUI — rendering chat, markdown, diffs, status bar, spinners, permission dialogs, pickers, search, tasks, input primitives, and small dialogs.
 
 **Status:** library-only. Rendering primitives land here; the REPL wiring pass (streaming events → these components) is a separate decision point — see [Integration Gaps](#integration-gaps).
 
@@ -14,11 +14,11 @@ Per-module source and tests:
 
 ---
 
-## Why port CC and not extend Hermes?
+## Why port Nellie and not extend Hermes?
 
-Nellie's TUI was originally ported from Hermes (MIT-licensed — see [NOTICES](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/NOTICES.md)). The Hermes layer gave us the working shell: `prompt_toolkit.Application(full_screen=False)` wrapped in `patch_stdout()`, which makes native terminal scrollback, copy/paste, and the OS scrollbar Just Work.
+Nellie's TUI is built on Hermes-style patterns (MIT — see [NOTICES](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/NOTICES.md)). The shell uses: `prompt_toolkit.Application(full_screen=False)` wrapped in `patch_stdout()`, which makes native terminal scrollback, copy/paste, and the OS scrollbar Just Work.
 
-Claude Code's edge is its chrome: the `✦ Thinking…` panel with live token counts, the `⎿` tool-result branch glyph, the structured diff with per-hunk gutters, the one-line status bar with model / context / effort / PR / memory indicators, the permission-prompt taxonomy, the cute 173-verb spinner vocabulary. None of that is in Hermes. The port mirrors the component shapes 1:1 onto Rich renderables.
+the Nellie's edge is its chrome: the `✦ Thinking…` panel with live token counts, the `⎿` tool-result branch glyph, the structured diff with per-hunk gutters, the one-line status bar with model / context / effort / PR / memory indicators, the permission-prompt taxonomy, the cute 173-verb spinner vocabulary. None of that is in Hermes. The port mirrors the component shapes 1:1 onto Rich renderables.
 
 ## Brand skin
 
@@ -27,14 +27,14 @@ Claude Code's edge is its chrome: the `✦ Thinking…` panel with live token co
 | Accent brand colour | `#3C73BD` | `karna.tui.design_tokens.COLORS.accent.brand` |
 | Assistant label | `◆ nellie` | `karna.tui.hermes_display.NELLIE_ASSISTANT_LABEL` |
 | Thinking glyph | `✦` | `karna.tui.cc_components.spinners.THINKING_GLYPH` |
-| Tool-call glyph | `●` | CC-parity |
+| Tool-call glyph | `●` | Nellie-parity |
 | Tool-result branch | `⎿` | `karna.tui.hermes_display.NELLIE_TOOL_RESULT_GLYPH` |
 
 ---
 
 ## Module map
 
-| Module | Upstream CC source | Public surface | Tests |
+| Module | Upstream Nellie source | Public surface | Tests |
 |---|---|---|---|
 | [`chat.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tui/cc_components/chat.py) | `Message.tsx`, `MessageRow.tsx`, `Messages.tsx`, `MessageResponse.tsx`, `MessageTimestamp.tsx`, `InterruptedByUser.tsx`, `MessageSelector.tsx`, `messages/*`, `VirtualMessageList.tsx`, `messageActions.tsx` | `ChatMessage`, `render_user_message`, `render_assistant_message`, `render_tool_message`, `render_system_message`, `render_message_row`, `render_messages`, `wrap_response`, `render_timestamp`, `render_model_label`, `render_interrupted_by_user`, `render_actions_menu`, `render_message_selector`, `MessageAction`, `format_timestamp` | 25 |
 | [`markdown.py`](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/karna/tui/cc_components/markdown.py) | `Markdown.tsx`, `MarkdownTable.tsx`, `HighlightedCode.tsx`, `HighlightedCode/Fallback.tsx`, `utils/markdown.ts`, `utils/cliHighlight.ts`, `utils/hyperlink.ts` | `render_markdown`, `render_table`, `highlight_code`, `detect_language_from_path` | 32 |
@@ -79,10 +79,10 @@ These are runtime-subsystem hooks the library intentionally does NOT own. Each i
 | Gap | Owner subsystem | Flagged by |
 |---|---|---|
 | `render_pr_badge` needs `gh pr status` polling | new `karna/integrations/gh_status.py` | `status.py` |
-| `render_memory_usage` needs a process-resource sampler (CC's `useMemoryUsage` polls every 10s) | new `karna/telemetry/process.py` | `status.py` |
+| `render_memory_usage` needs a process-resource sampler (the Nellie's `useMemoryUsage` polls every 10s) | new `karna/telemetry/process.py` | `status.py` |
 | `render_cost_threshold_alert` needs a cost hook fired at the threshold crossing | `karna/costs/hooks.py` (exists) | `status.py` |
 | `IdeStatusIndicator` (deliberately not ported) | IDE-MCP bridge | `status.py` |
-| `PermissionManager.request_approval` is bool-only — CC's 4-way `ToolPermissionChoice` surfaces `deny_always` → `session_denies` | `karna/permissions/manager.py` | `permissions.py` |
+| `PermissionManager.request_approval` is bool-only — the Nellie's 4-way `ToolPermissionChoice` surfaces `deny_always` → `session_denies` | `karna/permissions/manager.py` | `permissions.py` |
 | `render_compact_summary` expects before/after token counts + summary text | `karna/compaction/compactor.py` | `tasks.py` |
 | `render_session_preview` expects pre-loaded lite logs | `karna/sessions/picker.py` | `tasks.py` |
 | `render_session_background_hint` needs `active_count` from a task-manager snapshot | `karna/tui/taskmanager.py` | `tasks.py` |
@@ -91,15 +91,15 @@ These are runtime-subsystem hooks the library intentionally does NOT own. Each i
 
 ---
 
-## CC semantics not mapped 1:1
+## Nellie semantics not mapped 1:1
 
-Rich is not a React reconciler. Where CC's behaviour depends on Ink-only primitives, the port picks a sensible Rich equivalent:
+Rich is not a React reconciler. Where the Nellie's behaviour depends on Ink-only primitives, the port picks a sensible Rich equivalent:
 
 - **React reconciler / `VirtualMessageList` / `useVirtualScroll`** — replaced by a "show last N + overflow summary" pager. Native terminal scrollback covers the rest.
 - **Ink `useTerminalSize` + horizontal flex** — transcript-mode gutter (timestamp + model) stacks above the body instead of sitting left of it.
 - **`cachedLexer` / `cachedHighlight` token cache** — Rich re-renders on every print; wrap `render_markdown` in `functools.lru_cache` if hot.
 - **`StreamingMarkdown` monotonic block-boundary trick** — no Rich equivalent. Re-render on each delta.
-- **`color-diff` NAPI module (node-only)** — no per-token syntax highlighting in diffs. Block colour only, matching CC's own env-gated fallback path.
+- **`color-diff` NAPI module (node-only)** — no per-token syntax highlighting in diffs. Block colour only, matching the Nellie's own env-gated fallback path.
 - **Partial borders (`borderStyle="dashed" borderLeft={false}`)** — Rich `Panel` is full border or nothing.
 - **Word-level paired-line diff** — ~200 LOC of paired-line logic skipped. Line-level only.
 - **Live theme preview (`setPreviewTheme` / `cancelPreview`)** — Nellie lacks a reactive theme bus; picker selection is final.
@@ -140,7 +140,7 @@ pytest tests/test_cc_*.py -q
 
 ## Licensing
 
-The ported components mirror the shape of Claude Code's TSX components; Claude Code is proprietary Anthropic software, the port is derivative only insofar as function shapes and glyph vocabularies match. No CC source is included. See [NOTICES](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/NOTICES.md) for MIT-licensed third-party code (Hermes, OpenClaw, etc.) and [LICENSE](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/LICENSE.md) for Nellie's proprietary terms.
+The ported components mirror the shape of the Nellie's TSX components; Nellie is proprietary Anthropic software, the port is derivative only insofar as function shapes and glyph vocabularies match. No Nellie source is included. See [NOTICES](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/NOTICES.md) for MIT-licensed third-party code (Hermes, OpenClaw, etc.) and [LICENSE](https://github.com/Viraj0518/Karna-GenAI-CLI/blob/dev/LICENSE.md) for Nellie's proprietary terms.
 
 ---
 

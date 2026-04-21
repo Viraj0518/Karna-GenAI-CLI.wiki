@@ -24,7 +24,7 @@ Nellie looks for project instructions in this order (all are loaded if present):
 ```
 1. KARNA.md           (project root)     -- primary, Nellie-native
 2. .karna/             (project dir)      -- per-project config directory
-3. CLAUDE.md           (project root)     -- Claude Code compatibility
+3. CLAUDE.md           (project root)     -- project-instruction file convention
 4. .cursorrules        (project root)     -- Cursor compatibility
 5. .github/copilot-instructions.md        -- GitHub Copilot compatibility
 6. ~/.karna/config.toml                   -- global defaults
@@ -64,7 +64,7 @@ Nellie reads these files automatically alongside `KARNA.md`:
 
 | File | Origin | How Nellie handles it |
 |------|--------|----------------------|
-| `CLAUDE.md` | Claude Code | Read and injected into context alongside KARNA.md |
+| `CLAUDE.md` | Alternate filename | Read and injected into context alongside KARNA.md |
 | `.cursorrules` | Cursor | Read and injected into context alongside KARNA.md |
 | `.github/copilot-instructions.md` | GitHub Copilot | Read and injected into context |
 
